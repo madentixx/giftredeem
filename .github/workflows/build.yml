@@ -4,34 +4,41 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     env:
       THEOS: ${{ github.workspace }}/theos
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           repository: theos/theos
           path: theos
           submodules: recursive
 
-      - uses: actions/checkout@v7
-        with:
-          repository: theos/sdks
-          path: sdks
-
-      - name: Tools and SDK
+      - name: Install dependencies
         run: |
-          brew install ldid make xz
-          cp -R sdks/iPhoneOS16.5.sdk "$THEOS/sdks/"
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential fakeroot git perl zip unzip \
+            ldid xz-utils curl ca-certificates
+
+      - name: Download iOS SDK
+        run: |
+          mkdir -p "$THEOS/sdks"
+          curl -fSL -o /tmp/iPhoneOS16.5.sdk.tar.xz \
+            https://github.com/nicklama/theos-sdks/releases/download/v1/iPhoneOS16.5.sdk.tar.xz \
+            || curl -fSL -o /tmp/iPhoneOS16.5.sdk.tar.xz \
+            https://github.com/theos/sdks/raw/master/iPhoneOS16.5.sdk.tar.xz
+          tar -xf /tmp/iPhoneOS16.5.sdk.tar.xz -C "$THEOS/sdks/"
+          ls "$THEOS/sdks/"
 
       - name: Build
         run: |
-          "$(brew --prefix make)/libexec/gnubin/make" package FINALPACKAGE=1 TARGET=iphone:clang:16.5:15.0
-          find .theos/obj -name giftredeem.dylib -exec otool -h {} \;
+          make package FINALPACKAGE=1 TARGET=iphone:clang:16.5:15.0
+          find .theos/obj -name "*.dylib" -exec file {} \;
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v4
         with:
           name: giftredeem-deb
           path: packages/*.deb
