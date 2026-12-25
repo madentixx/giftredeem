@@ -1,0 +1,7 @@
+Package: com.pavel.giftredeem
+Name: GiftRedeem
+Version: 0.1
+Architecture: iphoneos-arm64
+Description: App Store gift card queue
+Author: Pavel
+Depends: mobilesubstrate, preferenceloader
