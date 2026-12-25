@@ -1,6 +1,5 @@
 name: build
 on:
-  push:
   workflow_dispatch:
 
 jobs:
@@ -28,7 +27,6 @@ jobs:
           cp -R sdks/iPhoneOS16.5.sdk "$THEOS/sdks/"
 
       - name: Build
-        # Убран working-directory: giftredeem — Makefile находится в корне репозитория
         run: |
           "$(brew --prefix make)/libexec/gnubin/make" package FINALPACKAGE=1 TARGET=iphone:clang:16.5:15.0
           find .theos/obj -name giftredeem.dylib -exec otool -h {} \;
@@ -36,6 +34,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: giftredeem-deb
-          # Путь относительно корня репозитория, так как сборка теперь тоже в корне
           path: packages/*.deb
           if-no-files-found: error
