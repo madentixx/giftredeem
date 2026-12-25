@@ -1,0 +1,40 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      THEOS: ${{ github.workspace }}/theos
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          repository: theos/theos
+          path: theos
+          submodules: recursive
+
+      - uses: actions/checkout@v7
+        with:
+          repository: theos/sdks
+          path: sdks
+
+      - name: Tools and SDK
+        run: |
+          brew install ldid make xz
+          cp -R sdks/iPhoneOS16.5.sdk "$THEOS/sdks/"
+
+      - name: Build
+        working-directory: giftredeem
+        run: |
+          "$(brew --prefix make)/libexec/gnubin/make" package FINALPACKAGE=1 TARGET=iphone:clang:16.5:15.0
+          find .theos/obj -name giftredeem.dylib -exec otool -h {} \;
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: giftredeem-deb
+          path: giftredeem/packages/*.deb
+          if-no-files-found: error
