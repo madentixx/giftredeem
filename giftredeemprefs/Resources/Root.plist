@@ -8,7 +8,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>Основное (после изменений перезапусти App Store)</string>
+			<string>Основные</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -36,6 +36,12 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Коды проходят очередь, но в Apple ничего не отправляется.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<false/>
@@ -44,25 +50,29 @@
 			<key>key</key>
 			<string>dry</string>
 			<key>label</key>
-			<string>DRY (не слать в Apple)</string>
+			<string>Тестовый режим</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Хосты проверяются сверху вниз.</string>
 			<key>label</key>
-			<string>Шаблоны: порядок хостов через запятую</string>
+			<string>Шаблон API</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>editHosts</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Настроить</string>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>default</key>
-			<string>amp-api-edge.apps.apple.com,xp.apple.com</string>
-			<key>defaults</key>
-			<string>com.pavel.giftredeem</string>
-			<key>key</key>
-			<string>hosts</string>
-			<key>label</key>
-			<string>Хосты</string>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Если хосты из списка не найдены или отклонены, берётся шаблон из других запросов Apple.</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -74,25 +84,13 @@
 			<key>key</key>
 			<string>finder</string>
 			<key>label</key>
-			<string>Глобальный поиск (фолбэк)</string>
+			<string>Поиск новых API</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>Связь и лимиты</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>default</key>
-			<string>8765</string>
-			<key>defaults</key>
-			<string>com.pavel.giftredeem</string>
-			<key>key</key>
-			<string>port</string>
-			<key>label</key>
-			<string>Порт</string>
+			<string>Токен</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -104,37 +102,113 @@
 			<key>key</key>
 			<string>token</string>
 			<key>label</key>
-			<string>Токен</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>default</key>
-			<string>4</string>
-			<key>defaults</key>
-			<string>com.pavel.giftredeem</string>
-			<key>key</key>
-			<string>gap</string>
-			<key>label</key>
-			<string>Пауза, сек</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>default</key>
-			<string>2</string>
-			<key>defaults</key>
-			<string>com.pavel.giftredeem</string>
-			<key>key</key>
-			<string>maxFails</string>
-			<key>label</key>
-			<string>Отказов до стопа</string>
+			<string></string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>Логи (нужен Filza)</string>
+			<string>Порт</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string>8765</string>
+			<key>defaults</key>
+			<string>com.pavel.giftredeem</string>
+			<key>isNumeric</key>
+			<true/>
+			<key>key</key>
+			<string>port</string>
+			<key>keyboard</key>
+			<string>numbers</string>
+			<key>label</key>
+			<string>Порт</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Задержка, сек</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<integer>1</integer>
+			<key>defaults</key>
+			<string>com.pavel.giftredeem</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>key</key>
+			<string>gap</string>
+			<key>label</key>
+			<string></string>
+			<key>max</key>
+			<integer>15</integer>
+			<key>min</key>
+			<integer>1</integer>
+			<key>segmentCount</key>
+			<integer>14</integer>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Отказов до стопа</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<integer>2</integer>
+			<key>defaults</key>
+			<string>com.pavel.giftredeem</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>key</key>
+			<string>maxFails</string>
+			<key>label</key>
+			<string></string>
+			<key>max</key>
+			<integer>15</integer>
+			<key>min</key>
+			<integer>1</integer>
+			<key>segmentCount</key>
+			<integer>14</integer>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Изменения применяются, когда App Store запущен.</string>
+			<key>label</key>
+			<string>Очередь</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>importTxt</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Импорт .txt</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>editQueue</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Очередь</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
 		</dict>
 		<dict>
 			<key>action</key>
@@ -142,7 +216,7 @@
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
-			<string>Открыть папку логов</string>
+			<string>Открыть лог в Filza</string>
 		</dict>
 	</array>
 	<key>title</key>
