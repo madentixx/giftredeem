@@ -183,6 +183,18 @@ static NSDictionary *redeem(NSString *code) {
         if (http == 401 || http == 403) { [skip addObject:host]; @synchronized(gT) { [gT removeObjectForKey:host]; } continue; }
         if (http == 429) return @{@"retry": @"rate_limited"};
         gTpl = host;
+        if (![[res object] isKindOfClass:NSDictionary.class]) {
+    id d = [res respondsToSelector:NSSelectorFromString(@"data")] ? [res valueForKey:@"data"] : nil;
+    NSString *body = [d isKindOfClass:NSData.class] ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
+    NSDictionary *h = http ? [(NSHTTPURLResponse *)[res response] allHeaderFields] : nil;
+    NSString *raw = [NSString stringWithFormat:@"err=%@ type=%@ retry-after=%@ headers=%@ len=%lu body=%@",
+        err.localizedDescription, h[@"Content-Type"], h[@"Retry-After"], [h.allKeys componentsJoinedByString:@","],
+        (unsigned long)[d length], body];
+    raw = [raw stringByReplacingOccurrencesOfString:@"[A-Z0-9]{10,}|[\\w.+-]+@[\\w.-]+"
+        withString:@"<X>" options:NSRegularExpressionSearch range:NSMakeRange(0, raw.length)];
+    grNote([raw substringToIndex:MIN(raw.length, (NSUInteger)2000)], NO);
+    return @{@"retry": @"empty"};
+}
         NSDictionary *o = [[res object] isKindOfClass:NSDictionary.class] ? [res object] : @{};
         NSString *key = [o[@"errorMessageKey"] description] ?: @"";
         if ([[o[@"status"] description] isEqualToString:@"0"]) {
@@ -205,6 +217,7 @@ static NSDictionary *redeem(NSString *code) {
 static void stopQueue(NSString *why) { gBreaker = why; gState = @"СТОП"; broadcast(@{@"ev": @"breaker", @"reason": why}); }
 static void worker(void) {
     NSMutableSet *ambiguous = [NSMutableSet set];
+    int emptyTries = 0;
     while (1) @autoreleasepool {
         sleep(1);
         NSDictionary *job;
@@ -217,10 +230,17 @@ static void worker(void) {
         NSDictionary *r = dry ? @{@"result": @"ok", @"added": @0, @"total": @0, @"dry": @YES} : redeem(job[@"code"]);
         gCur = nil;
         if (!r) { gState = @"жду шаблон"; continue; }
-        if (r[@"retry"]) {                 // код остаётся в очереди
-            if ([r[@"retry"] isEqualToString:@"timeout"]) [ambiguous addObject:ck];
-            stopQueue(r[@"retry"]); continue;
-        }
+        if (r[@"retry"]) {
+        BOOL empty = [r[@"retry"] isEqualToString:@"empty"];
+        if (empty || [r[@"retry"] isEqualToString:@"timeout"]) [ambiguous addObject:ck];
+        if (empty && ++emptyTries <= 2) {
+        grNote(@"пустой ответ, повтор через 15 с", NO);
+        sleep(15); continue;
+    }
+    emptyTries = 0;
+    stopQueue(r[@"retry"]); continue;
+}
+    emptyTries = 0;
         NSString *kind = r[@"result"], *stop = nil;
         NSMutableDictionary *ev = [r mutableCopy];
         [ev addEntriesFromDictionary:@{@"ev": @"result", @"id": job[@"id"], @"src": job[@"src"], @"tpl": gTpl ?: @"",
