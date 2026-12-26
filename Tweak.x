@@ -5,6 +5,7 @@
 #import <netinet/in.h>
 #import <unistd.h>
 #import "GRLog.h"
+#import "GREditor.h"
 
 @interface AMSURLSession : NSObject
 - (id)dataTaskPromiseWithRequest:(NSURLRequest *)r;
@@ -23,12 +24,13 @@ static NSString *gGuid, *gBuyHost, *gBreaker, *gCur, *gTpl, *gBalance = @"—", 
 static volatile BOOL gMine, gPaused, gFaceID;
 static BOOL gFinder;
 static int gFails;
+static NSString *gCount = @"—";
 static NSDate *gStart;
 
 static id pref(NSString *k, id def) { return gPrefs[k] ?: def; }
 static NSArray *hosts(void) {
     NSString *s = [pref(@"hosts", @"amp-api-edge.apps.apple.com,xp.apple.com") stringByReplacingOccurrencesOfString:@" " withString:@""];
-    return [s componentsSeparatedByString:@","];
+    return [s componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@",\n"]];
 }
 static NSString *hashOf(NSString *s) {
     unsigned char h[CC_SHA256_DIGEST_LENGTH];
@@ -41,6 +43,10 @@ static void persist(void) {   // вызывать под @synchronized(gQ)
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     [d setObject:gQ forKey:@"GRQueue"];
     [d setObject:gDone forKey:@"GRDone"];
+    [d setObject:gBalance forKey:@"GRBalance"];
+    [d setObject:gCount forKey:@"GRCount"];
+    [[[gQ valueForKey:@"code"] componentsJoinedByString:@"\n"] writeToFile:[grDir() stringByAppendingPathComponent:@"queue.txt"]
+        atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
 #pragma mark - сервер
@@ -184,45 +190,54 @@ static NSDictionary *redeem(NSString *code) {
         if (http == 429) return @{@"retry": @"rate_limited"};
         gTpl = host;
         if (![[res object] isKindOfClass:NSDictionary.class]) {
-    id d = [res respondsToSelector:NSSelectorFromString(@"data")] ? [res valueForKey:@"data"] : nil;
-    NSString *body = [d isKindOfClass:NSData.class] ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
-    NSDictionary *h = http ? [(NSHTTPURLResponse *)[res response] allHeaderFields] : nil;
-    NSString *raw = [NSString stringWithFormat:@"err=%@ type=%@ retry-after=%@ headers=%@ len=%lu body=%@",
-        err.localizedDescription, h[@"Content-Type"], h[@"Retry-After"], [h.allKeys componentsJoinedByString:@","],
-        (unsigned long)[d length], body];
-    raw = [raw stringByReplacingOccurrencesOfString:@"[A-Z0-9]{10,}|[\\w.+-]+@[\\w.-]+"
-        withString:@"<X>" options:NSRegularExpressionSearch range:NSMakeRange(0, raw.length)];
-    grNote([raw substringToIndex:MIN(raw.length, (NSUInteger)2000)], NO);
-    NSInteger wait = [h[@"Retry-After"] integerValue];
-         if (wait > 0) return @{@"retry": @"rate_limited", @"after": @(wait)};
-         return @{@"retry": @"empty"};
-}
+            NSDictionary *h = http ? [(NSHTTPURLResponse *)[res response] allHeaderFields] : nil;
+            NSInteger wait = [h[@"Retry-After"] integerValue];
+            grNote([NSString stringWithFormat:@"пустой ответ http=%ld retry-after=%ld %@", (long)http, (long)wait, err.localizedDescription ?: @""], NO);
+            if (wait > 0) return @{@"retry": @"rate_limited", @"after": @(wait)};
+            return @{@"retry": @"empty"};
+        }
         NSDictionary *o = [[res object] isKindOfClass:NSDictionary.class] ? [res object] : @{};
         NSString *key = [o[@"errorMessageKey"] description] ?: @"";
         if ([[o[@"status"] description] isEqualToString:@"0"]) {
+            if (o[@"redeemCount"]) gCount = [o[@"redeemCount"] description];
             id total = o[@"totalCredit"][@"moneyRaw"] ?: @0;
             gBalance = [o[@"totalCredit"][@"money"] description] ?: [total description];
             return @{@"result": @"ok", @"added": o[@"redeemedCredit"][@"moneyRaw"] ?: @0, @"total": total};
         }
         NSString *kind = [key containsString:@"AlreadyRedeemed"] ? @"used" : [key containsString:@"NoSuch"] ? @"invalid" : @"unknown";
         if ([kind isEqualToString:@"unknown"]) {
-    NSString *raw = [[res object] description] ?: @"nil";
-    raw = [raw stringByReplacingOccurrencesOfString:@"[A-Z0-9]{10,}|[\\w.+-]+@[\\w.-]+"
-        withString:@"<X>" options:NSRegularExpressionSearch range:NSMakeRange(0, raw.length)];
-    grNote([NSString stringWithFormat:@"unknown: http=%ld %@", (long)http,
-        [raw substringToIndex:MIN(raw.length, (NSUInteger)1500)]], NO);
-}
+            NSString *raw = [o description];
+            raw = [raw stringByReplacingOccurrencesOfString:@"[A-Z0-9]{10,}|[\\w.+-]+@[\\w.-]+" withString:@"<X>"
+                options:NSRegularExpressionSearch range:NSMakeRange(0, raw.length)];
+            grNote([NSString stringWithFormat:@"unknown: %@", [raw substringToIndex:MIN(raw.length, (NSUInteger)1500)]], NO);
+        }
         return @{@"result": kind, @"key": key, @"msg": [o[@"userPresentableErrorMessage"] description] ?: @""};
     }
     return nil;
 }
 static void stopQueue(NSString *why) { gBreaker = why; gState = @"СТОП"; broadcast(@{@"ev": @"breaker", @"reason": why}); }
+// команды из Настроек: строки +КОД / -КОД
+static void runCommands(void) {
+    NSString *p = [grDir() stringByAppendingPathComponent:@"cmds.txt"], *w = [p stringByAppendingString:@".work"];
+    if (rename(p.fileSystemRepresentation, w.fileSystemRepresentation)) return;
+    NSString *text = [NSString stringWithContentsOfFile:w encoding:NSUTF8StringEncoding error:nil];
+    unlink(w.fileSystemRepresentation);
+    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+        if (line.length < 17) continue;
+        NSString *code = [line substringFromIndex:1];
+        if ([line hasPrefix:@"+"]) { enqueue(code, nil, @"txt", -1); continue; }
+        @synchronized(gQ) {
+            for (NSDictionary *j in [gQ copy]) if ([j[@"code"] isEqualToString:code]) [gQ removeObject:j];
+            persist();
+        }
+    }
+}
 static void worker(void) {
     NSMutableSet *ambiguous = [NSMutableSet set];
-    int emptyTries = 0;
-    int waits = 0;
+    int emptyTries = 0, waits = 0;
     while (1) @autoreleasepool {
         usleep(200000);
+        runCommands();
         NSDictionary *job;
         @synchronized(gQ) { job = (gPaused || gBreaker) ? nil : gQ.firstObject; }
         if (!job) continue;
@@ -233,28 +248,24 @@ static void worker(void) {
         NSDictionary *r = dry ? @{@"result": @"ok", @"added": @0, @"total": @0, @"dry": @YES} : redeem(job[@"code"]);
         gCur = nil;
         if (!r) { gState = @"жду шаблон"; continue; }
-        if (r[@"retry"]) {
-        if (r[@"after"] && [r[@"after"] intValue] <= 600 && ++waits <= 5) {
-         grNote([NSString stringWithFormat:@"лимит Apple, ожидание %@ с", r[@"after"]], NO);
-         NSDate *until = [NSDate dateWithTimeIntervalSinceNow:[r[@"after"] doubleValue] + 0.3];
-         while (until.timeIntervalSinceNow > 0 && !gPaused) {
-        @synchronized(gQ) { gState = [NSString stringWithFormat:@"лимит Apple, осталось %d с", (int)ceil(until.timeIntervalSinceNow)]; }
-        usleep(200000);
-    }
-    continue;
-}
-        BOOL empty = [r[@"retry"] isEqualToString:@"empty"];
-        if (empty || [r[@"retry"] isEqualToString:@"timeout"]) [ambiguous addObject:ck];
-        if (empty && ++emptyTries <= 2) {
-        grNote(@"пустой ответ, повтор через 15 с", NO);
-        sleep(15); continue;
-    }
-    emptyTries = 0;
-    waits = p0;
-    stopQueue(r[@"retry"]); continue;
-}
-    emptyTries = 0;
-    waits = 0;
+        if (r[@"retry"]) {                 // код остаётся в очереди
+            if (r[@"after"] && [r[@"after"] intValue] <= 600 && ++waits <= 5) {
+                grNote([NSString stringWithFormat:@"лимит Apple, жду %@ с", r[@"after"]], NO);
+                NSDate *until = [NSDate dateWithTimeIntervalSinceNow:[r[@"after"] doubleValue] + 0.3];
+                while (until.timeIntervalSinceNow > 0 && !gPaused) {
+                    @synchronized(gQ) { gState = [NSString stringWithFormat:@"лимит, ещё %d с", (int)ceil(until.timeIntervalSinceNow)]; }
+                    runCommands();
+                    usleep(200000);
+                }
+                continue;
+            }
+            BOOL empty = [r[@"retry"] isEqualToString:@"empty"];
+            if (empty || [r[@"retry"] isEqualToString:@"timeout"]) [ambiguous addObject:ck];
+            if (empty && ++emptyTries <= 2) { sleep(15); continue; }
+            emptyTries = 0; waits = 0;
+            stopQueue(r[@"retry"]); continue;
+        }
+        emptyTries = 0; waits = 0;
         NSString *kind = r[@"result"], *stop = nil;
         NSMutableDictionary *ev = [r mutableCopy];
         [ev addEntriesFromDictionary:@{@"ev": @"result", @"id": job[@"id"], @"src": job[@"src"], @"tpl": gTpl ?: @"",
@@ -269,11 +280,11 @@ static void worker(void) {
         }
         if ([kind isEqualToString:@"ok"]) gFails = 0;
         else if ([kind isEqualToString:@"unknown"]) stop = @"unknown";
-        else if (!ev[@"maybe_ours"] && ++gFails >= [pref(@"maxFails", @"2") intValue]) stop = @"failures";
+        else if (!ev[@"maybe_ours"] && ++gFails >= (int)lround([pref(@"maxFails", @2) doubleValue])) stop = @"failures";
         gState = [kind isEqualToString:@"ok"] ? @"ok" : kind;
         broadcast(ev);
         if (stop) stopQueue(stop);
-        sleep(MAX(0, [pref(@"gap", @"4") intValue]));
+        sleep((unsigned)MAX(0, lround([pref(@"gap", @1) doubleValue])));
     }
 }
 
@@ -300,7 +311,7 @@ static void worker(void) {
     _label.numberOfLines = 0; _label.textColor = UIColor.whiteColor;
     _label.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
     _bar = [[UIStackView alloc] initWithArrangedSubviews:@[[self button:@"Ввод" action:@selector(manual)],
-        [self button:@".txt" action:@selector(pickFile)], [self button:@"⏯" action:@selector(toggle)], [self button:@"Поиск" action:@selector(finder)], [self button:@"Лог" action:@selector(toggleLog)]]];
+        [self button:@".txt" action:@selector(pickFile)], [self button:@"⏯" action:@selector(toggle)], [self button:@"Поиск API" action:@selector(finder)], [self button:@"Лог" action:@selector(toggleLog)]]];
     _bar.distribution = UIStackViewDistributionFillEqually; _bar.hidden = YES;
     _box = [[UIStackView alloc] initWithArrangedSubviews:@[_label, _bar]];
     _box.axis = UILayoutConstraintAxisVertical;
@@ -318,8 +329,8 @@ static void worker(void) {
     NSDate *ts;
     @synchronized(gT) { ts = tpl ? gT[tpl][@"ts"] : nil; }
     @synchronized(gQ) {
-        _label.text = [NSString stringWithFormat:@"%02d:%02d:%02d  %@\n%@ %ds\nбаланс %@\nпринято %d  ok %d  fail %d  очередь %lu\nпоиск %@",
-            up / 3600, up / 60 % 60, up % 60, gState, tpl ?: @"нет шаблона", ts ? (int)-ts.timeIntervalSinceNow : 0, gBalance,
+        _label.text = [NSString stringWithFormat:@"%02d:%02d:%02d  %@\n%@ %ds\nбаланс %@\nвсего активаций %@\nпринято %d  ok %d  fail %d  очередь %lu\nпоиск %@",
+            up / 3600, up / 60 % 60, up % 60, gState, tpl ?: @"нет шаблона", ts ? (int)-ts.timeIntervalSinceNow : 0, gBalance, gCount,
             [gStat[@"accepted"] intValue], [gStat[@"ok"] intValue], [gStat[@"fail"] intValue], (unsigned long)gQ.count, gFinder ? @"вкл" : @"выкл"];
     }
     if (gLogOn) _label.text = [_label.text stringByAppendingString:grPanel()];
@@ -342,14 +353,20 @@ static void worker(void) {
 - (void)toggle { if (gPaused || gBreaker) resumeQueue(); else { gPaused = YES; gState = @"пауза"; } }
 - (void)finder { gFinder = !gFinder; [self refresh]; }
 - (void)manual {
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Коды" message:@"Один код или несколько через запятую" preferredStyle:UIAlertControllerStyleAlert];
-    [a addTextFieldWithConfigurationHandler:nil];
-    [a addAction:[UIAlertAction actionWithTitle:@"Отмена" style:UIAlertActionStyleCancel handler:nil]];
-    [a addAction:[UIAlertAction actionWithTitle:@"В очередь" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-        for (NSString *c in [a.textFields.firstObject.text componentsSeparatedByString:@","]) enqueue(c, nil, @"manual", -1);
-    }]];
-    [self.view.window makeKeyWindow];
-    [self presentViewController:a animated:YES completion:nil];
+    UIWindow *mine = self.view.window, *app = nil;
+    for (UIWindow *x in mine.windowScene.windows) if (x != mine && x.isKeyWindow) app = x;
+    GREditor *e = [GREditor new];
+    e.title = @"Вставь коды";
+    e.onSave = ^(NSString *t) {
+        NSArray *codes = GRCodes(t);
+        for (NSString *c in codes) enqueue(c, nil, @"manual", -1);
+        if (!codes.count) grNote(@"[manual] кодов не найдено", YES);
+    };
+    e.onClose = ^{ [app makeKeyWindow]; };
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:e];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    [mine makeKeyWindow];
+    [self presentViewController:nav animated:YES completion:nil];
 }
 - (void)pickFile {
     UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypePlainText] asCopy:YES];
@@ -359,9 +376,7 @@ static void worker(void) {
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)p didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSString *s = [NSString stringWithContentsOfURL:urls.firstObject encoding:NSUTF8StringEncoding error:nil] ?: @"";
-    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"\\bX[A-Z0-9]{15}\\b" options:0 error:nil];
-    for (NSTextCheckingResult *m in [re matchesInString:s options:0 range:NSMakeRange(0, s.length)])
-        enqueue([s substringWithRange:m.range], nil, @"txt", -1);
+    for (NSString *c in GRCodes(s)) enqueue(c, nil, @"txt", -1);
 }
 @end
 static GRWindow *gWindow;
@@ -404,8 +419,9 @@ static GRWindow *gWindow;
     gLogOn = [d boolForKey:@"GRLogOn"];
     grNote(@"твик запущен", NO);
     gFinder = [pref(@"finder", @YES) boolValue];
-    gPaused = gQ.count > 0;     // остаток прошлой сессии ждёт ⏯
-    if (gPaused) gState = @"пауза: остаток очереди";
+    gBalance = [d stringForKey:@"GRBalance"] ?: @"—";
+    gCount = [d stringForKey:@"GRCount"] ?: @"—";
+    persist();
     %init(GR);
     int port = [pref(@"port", @"8765") intValue];
     [NSThread detachNewThreadWithBlock:^{ serve(port); }];
