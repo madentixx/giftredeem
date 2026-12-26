@@ -3,16 +3,15 @@ static BOOL gLogOn;
 static NSMutableArray *gErr;
 static NSString *gLogPath;
 
+static NSString *grDir(void) {
+    NSString *d = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/GiftRedeem"];
+    [NSFileManager.defaultManager createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:nil];
+    return d;
+}
 static void grNote(NSString *msg, BOOL isError) {
     @synchronized(NSFileManager.class) {
         if (!gLogPath) {
-            for (NSString *dir in @[@"/var/mobile/Library/Logs/GiftRedeem",
-                    [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"]]) {
-                [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
-                NSString *p = [dir stringByAppendingPathComponent:@"giftredeem.log"];
-                FILE *t = fopen(p.fileSystemRepresentation, "a");
-                if (t) { fclose(t); gLogPath = p; break; }
-            }
+            gLogPath = [grDir() stringByAppendingPathComponent:@"giftredeem.log"];
             gErr = [NSMutableArray array];
         }
         NSDateFormatter *df = [NSDateFormatter new];
@@ -41,7 +40,7 @@ static void grEvent(NSDictionary *o) {
 }
 static NSString *grPanel(void) {
     @synchronized(NSFileManager.class) {
-        return [NSString stringWithFormat:@"\n— ошибки —\n%@\n%@",
-            gErr.count ? [gErr componentsJoinedByString:@"\n"] : @"пока нет", gLogPath ?: @"файл лога не создан"];
+        return [NSString stringWithFormat:@"\n— ошибки —\n%@",
+            gErr.count ? [gErr componentsJoinedByString:@"\n"] : @"пока нет"];
     }
 }
