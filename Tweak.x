@@ -241,19 +241,19 @@ static void worker(void) {
         NSDictionary *job;
         @synchronized(gQ) { job = (gPaused || gBreaker) ? nil : gQ.firstObject; }
         if (!job) continue;
-        if (!pickHost(nil)) { gState = @"жду шаблон"; continue; }
+        if (!pickHost(nil)) { gState = @"ожидание шаблона"; continue; }
         NSString *ck = hashOf(job[@"code"]);
         gCur = ck; gFaceID = NO; gState = @"активация";
         BOOL dry = [pref(@"dry", @NO) boolValue];
         NSDictionary *r = dry ? @{@"result": @"ok", @"added": @0, @"total": @0, @"dry": @YES} : redeem(job[@"code"]);
         gCur = nil;
-        if (!r) { gState = @"жду шаблон"; continue; }
+        if (!r) { gState = @"ожидание шаблона"; continue; }
         if (r[@"retry"]) {                 // код остаётся в очереди
             if (r[@"after"] && [r[@"after"] intValue] <= 600 && ++waits <= 5) {
-                grNote([NSString stringWithFormat:@"лимит Apple, жду %@ с", r[@"after"]], NO);
+                grNote([NSString stringWithFormat:@"лимит Apple, ожидание %@ с", r[@"after"]], NO);
                 NSDate *until = [NSDate dateWithTimeIntervalSinceNow:[r[@"after"] doubleValue] + 0.3];
                 while (until.timeIntervalSinceNow > 0 && !gPaused) {
-                    @synchronized(gQ) { gState = [NSString stringWithFormat:@"лимит, ещё %d с", (int)ceil(until.timeIntervalSinceNow)]; }
+                    @synchronized(gQ) { gState = [NSString stringWithFormat:@"лимит Apple, ожидание %d с", (int)ceil(until.timeIntervalSinceNow)]; }
                     runCommands();
                     usleep(200000);
                 }
@@ -356,11 +356,11 @@ static void worker(void) {
     UIWindow *mine = self.view.window, *app = nil;
     for (UIWindow *x in mine.windowScene.windows) if (x != mine && x.isKeyWindow) app = x;
     GREditor *e = [GREditor new];
-    e.title = @"Вставь коды";
+    e.title = @"Вставка кодов...";
     e.onSave = ^(NSString *t) {
         NSArray *codes = GRCodes(t);
         for (NSString *c in codes) enqueue(c, nil, @"manual", -1);
-        if (!codes.count) grNote(@"[manual] кодов не найдено", YES);
+        if (!codes.count) grNote(@"Ручной ввод: коды не найдены", YES);
     };
     e.onClose = ^{ [app makeKeyWindow]; };
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:e];
