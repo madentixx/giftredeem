@@ -193,7 +193,9 @@ static NSDictionary *redeem(NSString *code) {
     raw = [raw stringByReplacingOccurrencesOfString:@"[A-Z0-9]{10,}|[\\w.+-]+@[\\w.-]+"
         withString:@"<X>" options:NSRegularExpressionSearch range:NSMakeRange(0, raw.length)];
     grNote([raw substringToIndex:MIN(raw.length, (NSUInteger)2000)], NO);
-    return @{@"retry": @"empty"};
+    NSInteger wait = [h[@"Retry-After"] integerValue];
+         if (wait > 0) return @{@"retry": @"rate_limited", @"after": @(wait)};
+         return @{@"retry": @"empty"};
 }
         NSDictionary *o = [[res object] isKindOfClass:NSDictionary.class] ? [res object] : @{};
         NSString *key = [o[@"errorMessageKey"] description] ?: @"";
@@ -218,8 +220,9 @@ static void stopQueue(NSString *why) { gBreaker = why; gState = @"СТОП"; bro
 static void worker(void) {
     NSMutableSet *ambiguous = [NSMutableSet set];
     int emptyTries = 0;
+    int waits = 0;
     while (1) @autoreleasepool {
-        sleep(1);
+        usleep(200000);
         NSDictionary *job;
         @synchronized(gQ) { job = (gPaused || gBreaker) ? nil : gQ.firstObject; }
         if (!job) continue;
@@ -231,6 +234,15 @@ static void worker(void) {
         gCur = nil;
         if (!r) { gState = @"жду шаблон"; continue; }
         if (r[@"retry"]) {
+        if (r[@"after"] && [r[@"after"] intValue] <= 600 && ++waits <= 5) {
+         grNote([NSString stringWithFormat:@"лимит Apple, ожидание %@ с", r[@"after"]], NO);
+         NSDate *until = [NSDate dateWithTimeIntervalSinceNow:[r[@"after"] doubleValue] + 0.3];
+         while (until.timeIntervalSinceNow > 0 && !gPaused) {
+        @synchronized(gQ) { gState = [NSString stringWithFormat:@"лимит Apple, осталось %d с", (int)ceil(until.timeIntervalSinceNow)]; }
+        usleep(200000);
+    }
+    continue;
+}
         BOOL empty = [r[@"retry"] isEqualToString:@"empty"];
         if (empty || [r[@"retry"] isEqualToString:@"timeout"]) [ambiguous addObject:ck];
         if (empty && ++emptyTries <= 2) {
@@ -238,9 +250,11 @@ static void worker(void) {
         sleep(15); continue;
     }
     emptyTries = 0;
+    waits = p0;
     stopQueue(r[@"retry"]); continue;
 }
     emptyTries = 0;
+    waits = 0;
         NSString *kind = r[@"result"], *stop = nil;
         NSMutableDictionary *ev = [r mutableCopy];
         [ev addEntriesFromDictionary:@{@"ev": @"result", @"id": job[@"id"], @"src": job[@"src"], @"tpl": gTpl ?: @"",
@@ -259,7 +273,7 @@ static void worker(void) {
         gState = [kind isEqualToString:@"ok"] ? @"ok" : kind;
         broadcast(ev);
         if (stop) stopQueue(stop);
-        sleep(MAX(1, [pref(@"gap", @"4") intValue]));
+        sleep(MAX(0, [pref(@"gap", @"4") intValue]));
     }
 }
 
