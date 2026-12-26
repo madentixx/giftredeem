@@ -82,7 +82,7 @@ static NSString *appDir(void) {
 - (void)editHosts {
     NSString *v = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("hosts"), GR_DOMAIN))
         ?: @"amp-api-edge.apps.apple.com,xp.apple.com";
-    [self edit:@"Хосты: 1 строка = 1" text:[v stringByReplacingOccurrencesOfString:@"," withString:@"\n"] save:^(NSString *t) {
+    [self edit:@"Хосты: 1 строка = 1 хост" text:[v stringByReplacingOccurrencesOfString:@"," withString:@"\n"] save:^(NSString *t) {
         NSMutableArray *a = [NSMutableArray array];
         for (NSString *line in [t componentsSeparatedByString:@"\n"]) {
             NSString *h = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
@@ -104,7 +104,7 @@ static NSString *appDir(void) {
 }
 - (void)editQueue {
     NSString *dir = appDir();
-    if (!dir) { [self alert:@"Сначала открой App Store"]; return; }
+    if (!dir) { [self alert:@"App Store должен быть запущен"]; return; }
     NSArray *old = GRCodes([NSString stringWithContentsOfFile:[dir stringByAppendingPathComponent:@"queue.txt"] encoding:NSUTF8StringEncoding error:nil]);
     [self edit:[NSString stringWithFormat:@"Очередь: %lu", (unsigned long)old.count] text:[old componentsJoinedByString:@"\n"] save:^(NSString *t) {
         NSArray *now = GRCodes(t);
@@ -123,12 +123,12 @@ static NSString *appDir(void) {
     NSMutableArray *cmds = [NSMutableArray array];
     for (NSString *c in GRCodes([NSString stringWithContentsOfURL:urls.firstObject encoding:NSUTF8StringEncoding error:nil]))
         [cmds addObject:[@"+" stringByAppendingString:c]];
-    NSString *msg = [self send:cmds] ? [NSString stringWithFormat:@"Передано кодов: %lu", (unsigned long)cmds.count] : @"Сначала открой App Store";
+    NSString *msg = [self send:cmds] ? [NSString stringWithFormat:@"Передано кодов: %lu", (unsigned long)cmds.count] : @"App Store должен быть запущен";
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ [self alert:msg]; });
 }
 - (void)openLogs {
     NSString *dir = appDir();
-    if (!dir) { [self alert:@"Лога пока нет: открой App Store"]; return; }
+    if (!dir) { [self alert:@"Лога пока нет: запустите App Store"]; return; }
     NSString *u = [NSString stringWithFormat:@"filza://view%@/", [dir stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet]];
     [UIApplication.sharedApplication openURL:[NSURL URLWithString:u] options:@{} completionHandler:nil];
 }
