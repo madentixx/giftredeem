@@ -72,7 +72,7 @@ static void enqueue(NSString *raw, NSString *jid, NSString *src, int fd) {
     }
     NSString *ck = hashOf(code);
     @synchronized(gQ) {
-        if (gDone[ck]) {
+        if (gDone[ck] && ![gDone[ck][@"result"] isEqualToString:@"unknown"]) {
             NSMutableDictionary *r = [gDone[ck] mutableCopy];
             r[@"id"] = jid ?: ck; r[@"cached"] = @YES;
             if (fd < 0) grNote([NSString stringWithFormat:@"[%@] …%@ уже обработан: %@", src, [code substringFromIndex:12], r[@"result"]], YES);
@@ -191,6 +191,13 @@ static NSDictionary *redeem(NSString *code) {
             return @{@"result": @"ok", @"added": o[@"redeemedCredit"][@"moneyRaw"] ?: @0, @"total": total};
         }
         NSString *kind = [key containsString:@"AlreadyRedeemed"] ? @"used" : [key containsString:@"NoSuch"] ? @"invalid" : @"unknown";
+        if ([kind isEqualToString:@"unknown"]) {
+    NSString *raw = [[res object] description] ?: @"nil";
+    raw = [raw stringByReplacingOccurrencesOfString:@"[A-Z0-9]{10,}|[\\w.+-]+@[\\w.-]+"
+        withString:@"<X>" options:NSRegularExpressionSearch range:NSMakeRange(0, raw.length)];
+    grNote([NSString stringWithFormat:@"unknown: http=%ld %@", (long)http,
+        [raw substringToIndex:MIN(raw.length, (NSUInteger)1500)]], NO);
+}
         return @{@"result": kind, @"key": key, @"msg": [o[@"userPresentableErrorMessage"] description] ?: @""};
     }
     return nil;
@@ -223,7 +230,7 @@ static void worker(void) {
             [gQ removeObject:job];
             NSString *col = [kind isEqualToString:@"ok"] ? @"ok" : @"fail";
             gStat[col] = @([gStat[col] intValue] + 1);
-            if (!dry) gDone[ck] = ev;
+            if (!dry && ![kind isEqualToString:@"unknown"]) gDone[ck] = ev;
             persist();
         }
         if ([kind isEqualToString:@"ok"]) gFails = 0;
